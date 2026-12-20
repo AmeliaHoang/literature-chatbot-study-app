@@ -29,8 +29,36 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
     steps:
+      - name: Check settings
+        env:
+          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          NEED_DB: ${{ inputs.apply_database }}
+        run: |
+          ok=1
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::The secret SUPABASE_ACCESS_TOKEN is missing in this repository ($GITHUB_REPOSITORY). Add it under Settings > Secrets and variables > Actions > Secrets, in the same repository where you run this workflow."
+            ok=0
+          fi
+          if [ -z "$PROJECT_REF" ]; then
+            echo "::error::The variable SUPABASE_PROJECT_REF is missing in this repository ($GITHUB_REPOSITORY). Add it under Settings > Secrets and variables > Actions > Variables, in the same repository where you run this workflow."
+            ok=0
+          fi
+          if [ "$NEED_DB" = "true" ] && [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::error::apply_database is ticked, but the secret SUPABASE_DB_PASSWORD is missing. Untick apply_database if the database was set up in the SQL editor."
+            ok=0
+          fi
+          [ "$ok" = 1 ]
       - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - id: cli
+        uses: supabase/setup-cli@v1
+        continue-on-error: true
+        with:
+          version: latest
+      - name: Retry installing the Supabase CLI
+        if: ${{ steps.cli.outcome == 'failure' }}
+        run: sleep 30
+      - if: ${{ steps.cli.outcome == 'failure' }}
+        uses: supabase/setup-cli@v1
         with:
           version: latest
       - if: ${{ inputs.apply_database }}
