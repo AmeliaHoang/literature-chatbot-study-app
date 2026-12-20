@@ -121,7 +121,7 @@ async function chat(db: SupabaseClient, body: Record<string, any>) {
 
   let call;
   try {
-    call = makeProvider(cfg);
+    call = makeProvider(cfg, { passage, items, current, lang });
   } catch (err) {
     console.error(err);
     return await store(db, {
@@ -211,7 +211,7 @@ async function playground(db: SupabaseClient, req: Request, body: Record<string,
   const settings = settingsOf(cfg);
   const lang: "vi" | "en" = cfg.task_language;
   const current = items.find((i) => i.item_id === body.item_id) ?? null;
-  const call = makeProvider(cfg);
+  const call = makeProvider(cfg, { passage, items, current, lang });
   const result = await runTurn({
     system: buildSystemPrompt(cfg.system_prompt, passage, items, current, lang),
     history: (body.history ?? []) as ChatMessage[],

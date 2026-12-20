@@ -5,7 +5,7 @@
 
 import Anthropic from "npm:@anthropic-ai/sdk@^1";
 import type { CallModel, ChatMessage, ModelReply } from "./tutor_core.ts";
-import { mockProvider } from "./mock_provider.ts";
+import { type MockContext, mockProvider } from "./mock_provider.ts";
 
 export interface ProviderConfig {
   provider: string;
@@ -201,7 +201,8 @@ function google(cfg: ProviderConfig): CallModel {
   };
 }
 
-export function makeProvider(cfg: ProviderConfig): CallModel {
+/** `ctx` (passage, questions, current question) is used only by the practice tutor. */
+export function makeProvider(cfg: ProviderConfig, ctx?: MockContext): CallModel {
   switch (cfg.provider) {
     case "anthropic": return anthropic(cfg);
     case "openai": return openai(cfg);
@@ -210,7 +211,7 @@ export function makeProvider(cfg: ProviderConfig): CallModel {
     case "azure_openai": return azureOpenai(cfg);
     case "copilot_studio": return copilotStudio(cfg);
     case "google": return google(cfg);
-    case "mock": return mockProvider();
+    case "mock": return mockProvider(ctx);
     default: throw new Error(`Unknown provider ${cfg.provider}`);
   }
 }
