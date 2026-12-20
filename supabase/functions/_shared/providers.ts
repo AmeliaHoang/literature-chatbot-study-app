@@ -1,0 +1,218 @@
+// Provider adapters for the tutor service (Deno, Supabase Edge Functions).
+// Every adapter has the same shape: system prompt + conversation in, text and
+// token counts out. API keys are read from function secrets and never reach
+// the browser. Switching provider is a change of tutor settings, not of code.
+
+import Anthropic from "npm:@anthropic-ai/sdk@^1";
+import type { CallModel, ChatMessage, ModelReply } from "./tutor_core.ts";
+import { mockProvider } from "./mock_provider.ts";
+
+export interface ProviderConfig {
+  provider: string;
+  model: string;
+  params: Record<string, unknown>;
+}
+
+const DEFAULT_KEYS: Record<string, string> = {
+  anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+  azure_openai: "AZURE_OPENAI_API_KEY",
+  copilot_studio: "COPILOT_DIRECTLINE_SECRET",
+  google: "GOOGLE_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  openai_compatible: "COMPAT_API_KEY",
+};
+
+function secret(cfg: ProviderConfig): string {
+  // A tutor version may name another secret, but only one starting with LLM_,
+  // so settings can never point at the database keys.
+  const custom = typeof cfg.params.api_key_secret === "string" ? cfg.params.api_key_secret : null;
+  const name = custom && /^LLM_[A-Z0-9_]+$/.test(custom) ? custom : DEFAULT_KEYS[cfg.provider];
+  const value = name ? Deno.env.get(name) : undefined;
+  if (!value) throw new Error(`Missing secret ${name} for provider ${cfg.provider}`);
+  return value;
+}
+
+const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
+const withReminder = (system: string, reminder?: string) => (reminder ? `${system}\n\n${reminder}` : system);
+
+async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 45000) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 300)}`);
+  return JSON.parse(text);
+}
+
+// --- Anthropic (Claude), official SDK ----------------------------------------
+function anthropic(cfg: ProviderConfig): CallModel {
+  const client = new Anthropic({ apiKey: secret(cfg), maxRetries: 1, timeout: 45_000 });
+  return async (system, messages, reminder) => {
+    const systemBlocks: Anthropic.TextBlockParam[] = [];
+    // The passage and questions are the same for every student on a form,
+    // so the base prompt is cached.
+    if (system) systemBlocks.push({ type: "text", text: system, cache_control: { type: "ephemeral" } });
+    if (reminder) systemBlocks.push({ type: "text", text: reminder });
+    const params: Anthropic.MessageCreateParamsNonStreaming = {
+      model: cfg.model,
+      max_tokens: num(cfg.params.max_tokens, 1024),
+      messages: messages.map((m) => ({ role: m.role, content: m.content })),
+    };
+    if (systemBlocks.length) params.system = systemBlocks;
+    if (typeof cfg.params.effort === "string") {
+      params.output_config = { effort: cfg.params.effort as "low" | "medium" | "high" | "xhigh" | "max" };
+    }
+    const response = await client.messages.create(params);
+    const text = response.content
+      .filter((b): b is Anthropic.TextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    return {
+      text,
+      refused: response.stop_reason === "refusal",
+      tokens_in: response.usage.input_tokens + (response.usage.cache_read_input_tokens ?? 0) +
+        (response.usage.cache_creation_input_tokens ?? 0),
+      tokens_out: response.usage.output_tokens,
+    };
+  };
+}
+
+// --- OpenAI-style chat completions (OpenAI, OpenRouter, compatible, Azure) ----
+function chatCompletions(url: string, headers: Record<string, string>, cfg: ProviderConfig, includeModel = true): CallModel {
+  return async (system, messages, reminder) => {
+    const body: Record<string, unknown> = {
+      messages: system || reminder
+        ? [{ role: "system", content: withReminder(system, reminder) }, ...messages]
+        : messages,
+    };
+    if (includeModel) body.model = cfg.model;
+    const tokenParam = typeof cfg.params.token_param === "string" ? cfg.params.token_param : "max_completion_tokens";
+    body[tokenParam] = num(cfg.params.max_tokens, 1024);
+    if (typeof cfg.params.temperature === "number") body.temperature = cfg.params.temperature;
+    if (typeof cfg.params.reasoning_effort === "string") body.reasoning_effort = cfg.params.reasoning_effort;
+    const json = await postJson(url, headers, body);
+    const choice = json.choices?.[0];
+    return {
+      text: choice?.message?.content ?? "",
+      refused: Boolean(choice?.message?.refusal) || choice?.finish_reason === "content_filter",
+      tokens_in: json.usage?.prompt_tokens,
+      tokens_out: json.usage?.completion_tokens,
+    };
+  };
+}
+
+function openai(cfg: ProviderConfig): CallModel {
+  const base = (cfg.params.base_url as string) ?? "https://api.openai.com/v1";
+  return chatCompletions(`${base}/chat/completions`, { authorization: `Bearer ${secret(cfg)}` }, cfg);
+}
+
+function openrouter(cfg: ProviderConfig): CallModel {
+  return chatCompletions("https://openrouter.ai/api/v1/chat/completions", { authorization: `Bearer ${secret(cfg)}` }, cfg);
+}
+
+function openaiCompatible(cfg: ProviderConfig): CallModel {
+  const base = cfg.params.base_url as string;
+  if (!base) throw new Error("openai_compatible needs params.base_url");
+  return chatCompletions(`${base.replace(/\/$/, "")}/chat/completions`, { authorization: `Bearer ${secret(cfg)}` }, cfg);
+}
+
+// --- Microsoft: Azure OpenAI in Azure AI Foundry -------------------------------
+// params.endpoint: https://<resource>.openai.azure.com ; model = deployment name.
+function azureOpenai(cfg: ProviderConfig): CallModel {
+  const endpoint = (cfg.params.endpoint as string)?.replace(/\/$/, "");
+  if (!endpoint) throw new Error("azure_openai needs params.endpoint");
+  const apiVersion = (cfg.params.api_version as string) ?? "2024-10-21";
+  const url = `${endpoint}/openai/deployments/${encodeURIComponent(cfg.model)}/chat/completions?api-version=${apiVersion}`;
+  return chatCompletions(url, { "api-key": secret(cfg) }, { ...cfg, params: { token_param: "max_tokens", ...cfg.params } }, false);
+}
+
+// --- Microsoft: Copilot Studio agent through Direct Line ---------------------
+// The agent's own instructions stay in Copilot Studio. Each call opens a short
+// conversation and sends the task materials, the earlier turns and the
+// student's message as one activity, then waits for the agent's reply.
+function copilotStudio(cfg: ProviderConfig): CallModel {
+  const base = ((cfg.params.directline_base as string) ?? "https://directline.botframework.com").replace(/\/$/, "");
+  const waitMs = num(cfg.params.reply_timeout_ms, 25000);
+  return async (system, messages, reminder) => {
+    const auth = { authorization: `Bearer ${secret(cfg)}` };
+    const conv = await postJson(`${base}/v3/directline/conversations`, auth, {});
+    const transcript = messages
+      .slice(0, -1)
+      .map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${m.content}`)
+      .join("\n");
+    const last = messages[messages.length - 1]?.content ?? "";
+    const text = [
+      withReminder(system, reminder),
+      transcript ? `Earlier in this conversation:\n${transcript}` : "",
+      `Student: ${last}`,
+    ].filter(Boolean).join("\n\n");
+    const sent = await postJson(
+      `${base}/v3/directline/conversations/${conv.conversationId}/activities`,
+      { authorization: `Bearer ${conv.token ?? secret(cfg)}` },
+      { type: "message", from: { id: "study-student" }, text },
+    );
+    const deadline = Date.now() + waitMs;
+    let watermark = "";
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const res = await fetch(
+        `${base}/v3/directline/conversations/${conv.conversationId}/activities${watermark ? `?watermark=${watermark}` : ""}`,
+        { headers: { authorization: `Bearer ${conv.token ?? secret(cfg)}` } },
+      );
+      if (!res.ok) throw new Error(`Direct Line ${res.status}`);
+      const json = await res.json();
+      watermark = json.watermark ?? watermark;
+      const reply = (json.activities ?? []).find(
+        (a: { type: string; from?: { id: string }; replyToId?: string; text?: string }) =>
+          a.type === "message" && a.from?.id !== "study-student" && (!a.replyToId || a.replyToId === sent.id) && a.text,
+      );
+      if (reply) return { text: reply.text } as ModelReply;
+    }
+    throw new Error("Copilot Studio agent did not reply in time");
+  };
+}
+
+// --- Google Gemini ---------------------------------------------------------------
+function google(cfg: ProviderConfig): CallModel {
+  return async (system, messages, reminder) => {
+    const json = await postJson(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`,
+      { "x-goog-api-key": secret(cfg) },
+      {
+        ...(system || reminder ? { systemInstruction: { parts: [{ text: withReminder(system, reminder) }] } } : {}),
+        contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+        generationConfig: {
+          maxOutputTokens: num(cfg.params.max_tokens, 1024),
+          ...(typeof cfg.params.temperature === "number" ? { temperature: cfg.params.temperature } : {}),
+        },
+      },
+    );
+    const cand = json.candidates?.[0];
+    return {
+      text: (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join(""),
+      refused: cand?.finishReason === "SAFETY" || cand?.finishReason === "PROHIBITED_CONTENT",
+      tokens_in: json.usageMetadata?.promptTokenCount,
+      tokens_out: json.usageMetadata?.candidatesTokenCount,
+    };
+  };
+}
+
+export function makeProvider(cfg: ProviderConfig): CallModel {
+  switch (cfg.provider) {
+    case "anthropic": return anthropic(cfg);
+    case "openai": return openai(cfg);
+    case "openrouter": return openrouter(cfg);
+    case "openai_compatible": return openaiCompatible(cfg);
+    case "azure_openai": return azureOpenai(cfg);
+    case "copilot_studio": return copilotStudio(cfg);
+    case "google": return google(cfg);
+    case "mock": return mockProvider();
+    default: throw new Error(`Unknown provider ${cfg.provider}`);
+  }
+}
+
+export type { ChatMessage };

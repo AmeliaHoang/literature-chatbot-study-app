@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.local
+supabase/.temp/
+supabase/.branches/
+__pycache__/
+.DS_Store
+# Never commit study data exports
+exports/
+*.sav
+*.dat
+*_ids.csv
+indicators.csv

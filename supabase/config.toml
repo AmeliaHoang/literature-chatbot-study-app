@@ -1,0 +1,28 @@
+# Supabase CLI settings. `supabase link --project-ref <ref>` connects this
+# folder to the hosted project; `supabase db push` applies the migrations and
+# `supabase functions deploy` deploys the edge functions.
+project_id = "literature-chatbot-study"
+
+[db]
+major_version = 15
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed/01_codebook.sql", "./seed/02_reference.sql", "./seed/03_demo.sql"]
+
+[auth]
+site_url = "http://localhost:5173"
+# Staff accounts are invited by the principal investigator; public sign-up is off.
+enable_signup = false
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+# Students do not have Supabase accounts: these functions check their own
+# student token (or, for staff tools, the staff sign-in token) themselves.
+[functions.student]
+verify_jwt = false
+
+[functions.tutor]
+verify_jwt = false
