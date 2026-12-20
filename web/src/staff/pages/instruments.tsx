@@ -40,11 +40,25 @@ export function Instruments() {
   return (
     <Page title={L("Công cụ và bộ mã", "Instruments and codebook")}>
       {me.role === "pi" && <CodebookUpload onSaved={(iid) => { instruments.reload(); setId(iid); setVer((v) => v + 1); }} />}
-      <CrudTable key={`inst-${ver}`} table="instruments" pk="instrument_id" canEdit={me.role === "pi"} columns={[
-        { key: "instrument_id", label: "ID", required: true }, { key: "version", label: L("Phiên bản", "Version"), required: true },
-        { key: "title_vi", label: L("Tên (VI)", "Title (VI)") }, { key: "title_en", label: L("Tên (EN)", "Title (EN)") },
-        { key: "approved_on", label: L("Ngày duyệt", "Approved on"), type: "date" }, { key: "locked", label: L("Khoá", "Locked"), type: "bool" },
-      ]} />
+      <h2>{L("Các phiên bản phiếu khảo sát", "Questionnaire versions")}</h2>
+      <p className="muted small">{L(
+        "Mỗi dòng là một phiên bản. Các phiên bản của cùng một phiếu có chung “Nhóm”. Trạng thái: nháp (đang soạn), đang dùng, ngừng dùng. Khoá một phiên bản để không ai sửa được câu hỏi.",
+        "Each row is one version. Versions of the same questionnaire share a “Family”. Status: draft (being written), active (in use), retired (no longer used). Lock a version so nobody can change its questions.")}</p>
+      <CrudTable key={`inst-${ver}`} table="instruments" pk="instrument_id" canEdit={me.role === "pi"}
+        onDelete={async (keys) => {
+          for (const k of keys) await q(supabase.rpc("delete_instrument_version", { p_instrument_id: k }));
+          instruments.reload();
+        }}
+        columns={[
+          { key: "instrument_id", label: "ID", required: true }, { key: "version", label: L("Phiên bản", "Version"), required: true },
+          { key: "family", label: L("Nhóm", "Family") },
+          { key: "status", label: L("Trạng thái", "Status"), type: "select", options: ["draft", "active", "retired"] },
+          { key: "based_on", label: L("Sao từ", "Copied from"), readOnly: true },
+          { key: "title_vi", label: L("Tên (VI)", "Title (VI)") }, { key: "title_en", label: L("Tên (EN)", "Title (EN)") },
+          { key: "approved_on", label: L("Ngày duyệt", "Approved on"), type: "date" }, { key: "locked", label: L("Khoá", "Locked"), type: "bool" },
+          { key: "notes", label: L("Ghi chú", "Notes"), type: "textarea", hideInTable: true },
+        ]} />
+      {me.role === "pi" && <NewVersion instruments={instruments.data ?? []} onMade={(iid) => { instruments.reload(); setId(iid); setVer((v) => v + 1); }} />}
       <div className="row">
         <label>{L("Công cụ", "Instrument")}
           <select value={current} onChange={(e) => setId(e.target.value)}>
@@ -66,8 +80,16 @@ export function Instruments() {
       {msg && <p className="ok">{msg}</p>}
       <p className="muted small">{L("Học sinh thấy câu tiếng Việt nếu có; nếu ô tiếng Việt trống, câu tiếng Anh sẽ hiện ra. Hãy nhập bản dịch đã được duyệt trước khi mở phiên.",
         "Students see the Vietnamese wording when it exists, and the English otherwise. Enter the approved translation before opening any session.")}</p>
+      {current && <h2>{L(`Câu hỏi của ${current}`, `Questions in ${current}`)}</h2>}
+      {current && me.role === "pi" && (
+        <p className="muted small">{L(
+          "Thêm một câu bằng nút “Thêm”. Thêm nhiều câu một lúc bằng cách tải tệp bộ mã ở trên với mã ID của phiên bản này: câu có mã mới được thêm, câu trùng mã được cập nhật. Đánh dấu nhiều câu rồi bấm “Xoá các dòng đã chọn” để xoá hàng loạt. Câu đã có câu trả lời thì không xoá được; hãy tạo phiên bản mới.",
+          "Add one question with “Add”. Add many at once by uploading a codebook file above with this version's ID: new codes are added and matching codes are updated. Tick several questions and press “Delete selected” to delete in bulk. Questions that already have answers cannot be deleted; make a new version instead.")}</p>
+      )}
       {current && <CrudTable key={`${current}-${ver}`} table="items" pk="item_code" filter={{ instrument_id: current }} order="sort_order"
-        canEdit={me.role === "pi"} defaults={{ instrument_id: current }} columns={[
+        canEdit={me.role === "pi"} defaults={{ instrument_id: current }} bulk
+        onDelete={(keys) => q(supabase.rpc("delete_items", { p_instrument_id: current, p_item_codes: keys }))}
+        columns={[
           { key: "item_code", label: L("Mã", "Code"), required: true }, { key: "part", label: L("Phần", "Part"), required: true },
           { key: "sort_order", label: "#", type: "number", required: true },
           { key: "construct", label: L("Cấu trúc", "Construct") }, { key: "subscale", label: L("Thang con", "Subscale") },
@@ -87,6 +109,38 @@ export function Instruments() {
           { key: "stem_en", label: L("Câu dẫn (EN)", "Lead-in (EN)"), hideInTable: true },
         ]} />}
     </Page>
+  );
+}
+
+function NewVersion({ instruments, onMade }: { instruments: any[]; onMade: (id: string) => void }) {
+  const L = useL();
+  const [from, setFrom] = useState("");
+  const [newId, setNewId] = useState("");
+  const [version, setVersion] = useState("");
+  const [notes, setNotes] = useState("");
+  const src = from || instruments[0]?.instrument_id || "";
+  return (
+    <div className="card">
+      <h3>{L("Tạo phiên bản mới", "Make a new version")}</h3>
+      <p className="muted small">{L(
+        "Sao chép một phiên bản cùng tất cả câu hỏi thành một bản nháp mới. Câu trả lời cũ vẫn gắn với phiên bản cũ. Sửa, thêm hoặc xoá câu trong bản mới, rồi đặt trạng thái “active” khi dùng.",
+        "Copy a version, with all its questions, into a new draft. Earlier answers stay with the earlier version. Edit, add or delete questions in the new one, then set its status to “active” when you use it.")}</p>
+      <div className="row">
+        <label>{L("Sao từ", "Copy from")}
+          <select value={src} onChange={(e) => setFrom(e.target.value)}>
+            {instruments.map((i) => <option key={i.instrument_id} value={i.instrument_id}>{i.instrument_id} (v{i.version})</option>)}
+          </select>
+        </label>
+        <label>{L("ID mới", "New ID")}<input value={newId} onChange={(e) => setNewId(e.target.value.trim())} placeholder="Q-MAIN-v2" /></label>
+        <label>{L("Phiên bản", "Version")}<input value={version} onChange={(e) => setVersion(e.target.value)} placeholder="2.0" /></label>
+        <label>{L("Ghi chú", "Notes")}<input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+        <Busy className="primary" disabled={!src || !newId || !version} onClick={async () => {
+          const id = await q<string>(supabase.rpc("new_instrument_version", { p_from: src, p_new_id: newId, p_version: version, p_notes: notes || null }));
+          setNewId(""); setVersion(""); setNotes("");
+          onMade(id);
+        }}>{L("Tạo bản nháp", "Make draft")}</Busy>
+      </div>
+    </div>
   );
 }
 

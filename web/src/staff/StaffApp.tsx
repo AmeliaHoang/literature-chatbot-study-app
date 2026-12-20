@@ -134,7 +134,7 @@ function Nav({ role }: { role: Me["role"] }) {
   const links: [string, string, boolean][] = [
     ["dashboard", L("Tổng quan", "Study dashboard"), research],
     ["setup", L("Đợt, vòng, trường, lớp", "Waves, rounds, schools, classes"), research],
-    ["participants", L("Quản lý mã học sinh", "Participants and codes"), research],
+    ["participants", L("Tài khoản học sinh", "Student accounts"), research || role === "coder" || role === "rater"],
     ["instruments", L("Công cụ và bộ mã", "Instruments and codebook"), research],
     ["import", L("Nhập phiếu khảo sát (CSV)", "Questionnaire import"), research],
     ["explorer", L("Khám phá phiếu khảo sát", "Questionnaire explorer"), research],

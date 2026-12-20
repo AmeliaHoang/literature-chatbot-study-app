@@ -110,8 +110,12 @@ export interface Col {
   hideInTable?: boolean;
 }
 
-export function CrudTable({ table, pk, columns, filter, order, canEdit = true, defaults }: {
+export function CrudTable({ table, pk, columns, filter, order, canEdit = true, defaults, onDelete, bulk = false }: {
   table: string; pk: string; columns: Col[]; filter?: Record<string, unknown>; order?: string; canEdit?: boolean; defaults?: Record<string, unknown>;
+  /** Delete through a function (for checks the table alone cannot make). */
+  onDelete?: (keys: string[]) => Promise<unknown>;
+  /** Show tick boxes and a "Delete selected" button. */
+  bulk?: boolean;
 }) {
   const L = useL();
   const { data, error, reload } = useAsync(async () => {
@@ -145,19 +149,57 @@ export function CrudTable({ table, pk, columns, filter, order, canEdit = true, d
     reload();
   };
 
-  const remove = async (r: any) => {
-    if (!confirm(L("Xoá dòng này?", "Delete this row?"))) return;
-    let d: any = supabase.from(table).delete().eq(pk, r[pk]);
-    for (const [k, v] of Object.entries(filter ?? {})) d = d.eq(k, v);
-    await q(d);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkErr, setBulkErr] = useState<string | null>(null);
+
+  const removeKeys = async (keys: string[]) => {
+    if (onDelete) await onDelete(keys);
+    else {
+      let d: any = supabase.from(table).delete().in(pk, keys);
+      for (const [k, v] of Object.entries(filter ?? {})) d = d.eq(k, v);
+      await q(d);
+    }
+    setPicked(new Set());
     reload();
   };
+
+  const remove = async (r: any) => {
+    if (!confirm(L("Xoá dòng này?", "Delete this row?"))) return;
+    await removeKeys([r[pk]]);
+  };
+
+  const rows = data ?? [];
+  const allPicked = rows.length > 0 && rows.every((r) => picked.has(r[pk]));
+  const flip = (key: string) => setPicked((old) => {
+    const next = new Set(old);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   return (
     <div>
       <ErrorNote error={error} />
-      {canEdit && <button onClick={() => { setIsNew(true); setEditing({ ...defaults }); }}>+ {L("Thêm", "Add")}</button>}
-      <Table rows={data ?? []} columns={[
+      <div className="row">
+        {canEdit && <button onClick={() => { setIsNew(true); setEditing({ ...defaults }); }}>+ {L("Thêm", "Add")}</button>}
+        {canEdit && bulk && (
+          <Busy className="danger" disabled={picked.size === 0} onClick={async () => {
+            setBulkErr(null);
+            if (!confirm(L(`Xoá ${picked.size} dòng đã chọn?`, `Delete the ${picked.size} selected rows?`))) return;
+            try { await removeKeys([...picked]); } catch (e) { setBulkErr(e instanceof Error ? e.message : String(e)); }
+          }}>{L(`Xoá các dòng đã chọn (${picked.size})`, `Delete selected (${picked.size})`)}</Busy>
+        )}
+      </div>
+      <ErrorNote error={bulkErr} />
+      {canEdit && bulk && rows.length > 0 && (
+        <label className="small"><input type="checkbox" checked={allPicked}
+          onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r[pk])))} /> {L("Chọn tất cả", "Select all")}</label>
+      )}
+      <Table rows={rows} columns={[
+        ...(canEdit && bulk ? [{
+          key: "_pick",
+          label: "",
+          render: (r: any) => <input type="checkbox" aria-label={L("Chọn", "Select")} checked={picked.has(r[pk])} onChange={() => flip(r[pk])} />,
+        }] : []),
         ...columns.filter((c) => !c.hideInTable).map((c) => ({
           key: c.key, label: c.label,
           render: (r: any) => (c.type === "textarea" ? String(r[c.key] ?? "").slice(0, 80) + (String(r[c.key] ?? "").length > 80 ? "…" : "") : fmt(r[c.key])),

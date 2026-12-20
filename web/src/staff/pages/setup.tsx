@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { useL } from "../../lib/i18n";
 import { Busy, CrudTable, ErrorNote, fetchAll, Page, q, Stat, Table, useAsync } from "../../components/ui";
+import { download, toCsv } from "../../lib/csv";
 import { useMe } from "../StaffApp";
 
 export function Dashboard() {
@@ -114,12 +115,14 @@ export function Participants() {
   const L = useL();
   const me = useMe();
   const pi = me.role === "pi";
+  // The PI and the research team see the full table with consent flags. Coders
+  // and raters see only codes, classes and status.
+  const full = pi || me.role === "team";
   const [classCode, setClassCode] = useState("");
-  const classes = useAsync(() => q<any[]>(supabase.from("classes").select("class_code").order("class_code")));
-  const list = useAsync(() => fetchAll("participants", "*", (qb) => (classCode ? qb.eq("class_code", classCode) : qb).order("student_code")), [classCode]);
-  const [count, setCount] = useState(30);
-  const [prefix, setPrefix] = useState("S");
-  const [created, setCreated] = useState<string[] | null>(null);
+  const classes = useAsync(() => q<any[]>(supabase.rpc("list_account_classes")));
+  const list = useAsync(() => (full
+    ? fetchAll("participants", "*", (qb) => (classCode ? qb.eq("class_code", classCode) : qb).order("student_code"))
+    : q<any[]>(supabase.rpc("list_student_accounts", { p_class_code: classCode || null }))), [classCode, full]);
 
   const toggle = async (code: string, flag: string, value: boolean) => {
     await q(supabase.from("participants").update({ [flag]: value }).eq("student_code", code));
@@ -127,7 +130,7 @@ export function Participants() {
   };
 
   return (
-    <Page title={L("Quản lý mã học sinh", "Participants and codes")} actions={classCode && <Link to={`/staff/slips/${encodeURIComponent(classCode)}`}>{L("In phiếu mã", "Print code slips")}</Link>}>
+    <Page title={L("Tài khoản học sinh và mã", "Student accounts and codes")} actions={classCode && <Link to={`/staff/slips/${encodeURIComponent(classCode)}`}>{L("In phiếu mã", "Print code slips")}</Link>}>
       <div className="row">
         <label>{L("Lớp", "Class")}
           <select value={classCode} onChange={(e) => setClassCode(e.target.value)}>
@@ -135,23 +138,17 @@ export function Participants() {
             {(classes.data ?? []).map((c) => <option key={c.class_code}>{c.class_code}</option>)}
           </select>
         </label>
-        {pi && classCode && (
-          <span className="row card inline">
-            <label>{L("Số mã", "How many")}<input type="number" min={1} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
-            <label>{L("Tiền tố", "Prefix")}<input value={prefix} maxLength={2} onChange={(e) => setPrefix(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} /></label>
-            <Busy className="primary" onClick={async () => {
-              const codes = await q<string[]>(supabase.rpc("generate_codes", { p_class_code: classCode, p_count: count, p_prefix: prefix || "S" }));
-              setCreated(codes);
-              list.reload();
-            }}>{L("Tạo mã", "Create codes")}</Busy>
-          </span>
-        )}
       </div>
-      {created && <p className="ok">{L(`Đã tạo ${created.length} mã.`, `${created.length} codes created.`)}</p>}
-      <p className="muted small">{L("Đánh dấu đồng ý theo phiếu giấy. Học sinh chưa có đồng ý của phụ huynh và học sinh không vào được bài và không có trong dữ liệu xuất.",
-        "Tick consent from the paper forms. Students without both parental consent and student assent cannot sign in and are left out of every export.")}</p>
+      <ErrorNote error={classes.error} />
+      {classCode
+        ? <CreateAccounts classCode={classCode} onDone={list.reload} />
+        : <p className="muted small">{L("Chọn một lớp để tạo tài khoản học sinh cho lớp đó.", "Choose a class to create student accounts for it.")}</p>}
+      {full && (
+        <p className="muted small">{L("Đánh dấu đồng ý theo phiếu giấy. Học sinh chưa có đồng ý của phụ huynh và học sinh không vào được bài và không có trong dữ liệu xuất.",
+          "Tick consent from the paper forms. Students without both parental consent and student assent cannot sign in and are left out of every export.")}</p>
+      )}
       <ErrorNote error={list.error} />
-      <Table rows={list.data ?? []} columns={[
+      <Table rows={list.data ?? []} columns={full ? [
         { key: "student_code", label: L("Mã", "Code") },
         { key: "class_code", label: L("Lớp", "Class") },
         ...FLAGS.map((f) => ({
@@ -173,10 +170,70 @@ export function Participants() {
             }}>{L("Rút", "Withdraw")}</button>
           ),
         }] : []),
+      ] : [
+        { key: "student_code", label: L("Mã", "Code") },
+        { key: "class_code", label: L("Lớp", "Class") },
+        { key: "status", label: L("Trạng thái", "Status") },
+        { key: "created_at", label: L("Ngày tạo", "Created") },
       ]} />
       {pi && <MoveStudent onDone={list.reload} />}
       {pi && <FindBackup />}
     </Page>
+  );
+}
+
+/** Create student accounts: a number of new IDs, or a list of chosen IDs. */
+function CreateAccounts({ classCode, onDone }: { classCode: string; onDone: () => void }) {
+  const L = useL();
+  const [mode, setMode] = useState<"count" | "ids">("count");
+  const [count, setCount] = useState(30);
+  const [prefix, setPrefix] = useState("S");
+  const [ids, setIds] = useState("");
+  const [created, setCreated] = useState<string[] | null>(null);
+  const idList = ids.split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+  return (
+    <div className="card">
+      <h3>{L(`Tạo tài khoản học sinh cho lớp ${classCode}`, `Create student accounts for ${classCode}`)}</h3>
+      <p className="muted small">{L(
+        "Mỗi tài khoản gồm mã số học sinh (ví dụ S0001) và ba ký tự ngẫu nhiên, thành mã in trên phiếu (S0001-K7Q). Học sinh vào bài bằng mã này cùng mã PIN của phiên. Không ghi tên học sinh ở đây.",
+        "Each account is a student ID (such as S0001) plus three random characters, which together make the code printed on the slip (S0001-K7Q). Students sign in with this code and the session PIN. Never type a student's name here.")}</p>
+      <div className="row">
+        <label><input type="radio" checked={mode === "count"} onChange={() => setMode("count")} /> {L("Đánh số tự động", "Number them for me")}</label>
+        <label><input type="radio" checked={mode === "ids"} onChange={() => setMode("ids")} /> {L("Dùng mã số tôi chọn", "Use IDs I choose")}</label>
+      </div>
+      {mode === "count" ? (
+        <div className="row">
+          <label>{L("Số tài khoản", "How many")}<input type="number" min={1} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
+          <label>{L("Chữ đầu mã", "Prefix")}<input value={prefix} maxLength={2} onChange={(e) => setPrefix(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} /></label>
+          <Busy className="primary" disabled={count < 1 || !prefix} onClick={async () => {
+            setCreated(await q<string[]>(supabase.rpc("generate_codes", { p_class_code: classCode, p_count: count, p_prefix: prefix })));
+            onDone();
+          }}>{L("Tạo tài khoản", "Create accounts")}</Busy>
+        </div>
+      ) : (
+        <div>
+          <label className="full">{L("Mã số học sinh, mỗi dòng một mã hoặc cách nhau bằng dấu phẩy (một hoặc hai chữ cái và tối đa sáu chữ số)",
+            "Student IDs, one per line or separated by commas (one or two letters and up to six digits)")}
+            <textarea rows={4} value={ids} onChange={(e) => setIds(e.target.value)} placeholder={"S0101\nS0102\nS0103"} />
+          </label>
+          <Busy className="primary" disabled={idList.length === 0} onClick={async () => {
+            setCreated(await q<string[]>(supabase.rpc("create_student_accounts", { p_class_code: classCode, p_ids: idList })));
+            setIds("");
+            onDone();
+          }}>{L(`Tạo ${idList.length} tài khoản`, `Create ${idList.length} accounts`)}</Busy>
+        </div>
+      )}
+      {created && (
+        <div>
+          <p className="ok">{L(`Đã tạo ${created.length} tài khoản.`, `${created.length} accounts created.`)}</p>
+          <div className="row">
+            <button onClick={() => download(`accounts_${classCode}.csv`, toCsv(created.map((c) => ({ student_id: c.split("-")[0], student_code: c, class_code: classCode })),
+              ["student_id", "student_code", "class_code"]))}>{L("Tải danh sách (CSV)", "Download the list (CSV)")}</button>
+            <Link to={`/staff/slips/${encodeURIComponent(classCode)}`}>{L("In phiếu mã", "Print code slips")}</Link>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -220,8 +277,8 @@ function FindBackup() {
 export function CodeSlips() {
   const L = useL();
   const { classCode } = useParams();
-  const { data } = useAsync(() => fetchAll("participants", "student_code, class_code, status",
-    (qb) => qb.eq("class_code", classCode).eq("status", "active").order("student_code")), [classCode]);
+  const { data: all } = useAsync(() => q<any[]>(supabase.rpc("list_student_accounts", { p_class_code: classCode ?? null })), [classCode]);
+  const data = (all ?? []).filter((p) => p.status === "active");
   const appUrl = location.href.split("#")[0];
   return (
     <div className="slips-page">

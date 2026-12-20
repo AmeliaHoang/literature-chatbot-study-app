@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { Markdown } from "../../components/Markdown";
+import { UserGuide } from "../../components/UserGuide";
+import { useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { useL, useLang } from "../../lib/i18n";
 import { Busy, CrudTable, ErrorNote, Page, q, Table, useAsync } from "../../components/ui";
@@ -77,21 +79,6 @@ export function Admin() {
 }
 
 /** Tiny Markdown: **bold**, lists, numbered lists, paragraphs. */
-function Markdown({ text }: { text: string }) {
-  const blocks = text.split(/\n\s*\n/);
-  const inline = (s: string): ReactNode[] => s.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part));
-  return (
-    <>
-      {blocks.map((b, i) => {
-        const lines = b.split("\n");
-        if (lines.every((l) => /^\s*-\s/.test(l))) return <ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*-\s/, ""))}</li>)}</ul>;
-        if (lines.every((l) => /^\s*\d+\.\s/.test(l))) return <ol key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*\d+\.\s/, ""))}</li>)}</ol>;
-        return <p key={i}>{lines.map((l, j) => <span key={j}>{inline(l)}{j < lines.length - 1 && <br />}</span>)}</p>;
-      })}
-    </>
-  );
-}
-
 export function Guides() {
   const L = useL();
   const { lang } = useLang();
@@ -101,6 +88,9 @@ export function Guides() {
   const [editing, setEditing] = useState(false);
   return (
     <Page title={L("Hướng dẫn", "Guidance hub")} actions={me.role === "pi" && <button onClick={() => setEditing(!editing)}>{editing ? L("Xong", "Done") : L("Sửa hướng dẫn", "Edit guides")}</button>}>
+      <h2>{L("Hướng dẫn sử dụng", "User guide")}</h2>
+      <UserGuide role={me.role} canSwitch={me.role === "pi" || me.role === "team"} />
+      <h2>{L("Tài liệu của nhóm nghiên cứu", "Research team documents")}</h2>
       <ErrorNote error={error} />
       {editing ? (
         <CrudTable table="guides" pk="slug" order="sort_order" columns={[

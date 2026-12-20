@@ -3,12 +3,15 @@ import { ApiError, studentApi, studentToken } from "../lib/api";
 import { errorText, LangToggle, useL, useLang } from "../lib/i18n";
 import { Questionnaire } from "./Questionnaire";
 import { TaskView } from "./TaskView";
+import { UserGuide } from "../components/UserGuide";
 
 export function StudentApp() {
   const [token, setToken] = useState(studentToken.get());
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const { lang } = useLang();
+  const L = useL();
+  const [help, setHelp] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -40,8 +43,12 @@ export function StudentApp() {
     <div className="student">
       <header className="student-bar">
         <span className="brand">Đọc hiểu · Reading</span>
-        <LangToggle />
+        <span className="row">
+          <button className="small" aria-expanded={help} onClick={() => setHelp(!help)}>{help ? L("Đóng hướng dẫn", "Close help") : L("Hướng dẫn", "Help")}</button>
+          <LangToggle />
+        </span>
       </header>
+      {help && <div className="card narrow"><UserGuide role="student" /></div>}
       {!token ? (
         <Login onDone={(t) => { studentToken.set(t); setToken(t); }} notice={error} />
       ) : !state ? (

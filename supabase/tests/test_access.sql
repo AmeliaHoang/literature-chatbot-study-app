@@ -8,7 +8,8 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000004', 'coder1@example.org'),
   ('00000000-0000-0000-0000-000000000005', 'coder2@example.org'),
   ('00000000-0000-0000-0000-000000000006', 'entry@example.org'),
-  ('00000000-0000-0000-0000-000000000007', 'other-teacher@example.org');
+  ('00000000-0000-0000-0000-000000000007', 'other-teacher@example.org'),
+  ('00000000-0000-0000-0000-000000000008', 'rater1@example.org');
 insert into public.staff_users (user_id, email, role, teacher_code, class_scope) values
   ('00000000-0000-0000-0000-000000000001', 'pi@example.org', 'pi', null, '{}'),
   ('00000000-0000-0000-0000-000000000002', 'team@example.org', 'team', null, '{}'),
@@ -16,7 +17,8 @@ insert into public.staff_users (user_id, email, role, teacher_code, class_scope)
   ('00000000-0000-0000-0000-000000000004', 'coder1@example.org', 'coder', null, '{}'),
   ('00000000-0000-0000-0000-000000000005', 'coder2@example.org', 'coder', null, '{}'),
   ('00000000-0000-0000-0000-000000000006', 'entry@example.org', 'data_entry', null, '{DEMO-11A1}'),
-  ('00000000-0000-0000-0000-000000000007', 'other-teacher@example.org', 'teacher', 'T99', '{}');
+  ('00000000-0000-0000-0000-000000000007', 'other-teacher@example.org', 'teacher', 'T99', '{}'),
+  ('00000000-0000-0000-0000-000000000008', 'rater1@example.org', 'rater', null, '{}');
 
 -- Simulate a finished logged task for one demo student (service-role work).
 do $$
@@ -177,12 +179,7 @@ begin
   if (select count(*) from public.v_chat_log) <> 2 then raise exception 'FAIL: team cannot read chat log'; end if;
   update public.passages set title = 'x';
   if exists (select 1 from public.passages where title = 'x') then raise exception 'FAIL: team edited content'; end if;
-  begin
-    perform public.generate_codes('DEMO-11A1', 1, 'S');
-    raise exception 'FAIL: team created codes';
-  exception when raise_exception then
-    if sqlerrm like 'FAIL%' then raise; end if;
-  end;
+  -- the team may create student accounts (checked further down)
 end $$;
 
 -- Teacher: counts and class summary only -------------------------------------------
@@ -246,6 +243,138 @@ begin
   if (select count(*) from public.questionnaire_responses) <> 0 then raise exception 'FAIL: data entry saw questionnaires'; end if;
 end $$;
 
+-- Questionnaire versions: copy, delete one or many questions, lock, delete version ----------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', false);
+do $$
+declare n integer; res json;
+begin
+  perform public.new_instrument_version('Q-SAMPLE', 'Q-SAMPLE-v2', '2.0', 'test copy');
+  if (select count(*) from public.items where instrument_id = 'Q-SAMPLE-v2') <> 9 then raise exception 'FAIL: version copy items'; end if;
+  if (select family || '/' || status || '/' || based_on from public.instruments where instrument_id = 'Q-SAMPLE-v2') <> 'Q-SAMPLE/draft/Q-SAMPLE' then
+    raise exception 'FAIL: version family/status';
+  end if;
+  begin
+    perform public.new_instrument_version('Q-SAMPLE', 'Q-SAMPLE-v2', '2.1');
+    raise exception 'FAIL: duplicate version ID accepted';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  n := public.delete_items('Q-SAMPLE-v2', array['B1']);
+  if n <> 1 then raise exception 'FAIL: single delete %', n; end if;
+  n := public.delete_items('Q-SAMPLE-v2', array['C1', 'C2', 'NOPE']);
+  if n <> 2 then raise exception 'FAIL: bulk delete %', n; end if;
+  if (select count(*) from public.items where instrument_id = 'Q-SAMPLE-v2') <> 6 then raise exception 'FAIL: items left after deletes'; end if;
+  -- a single question can still be added to a draft
+  insert into public.items (instrument_id, item_code, part, sort_order, text_en, scale_labels_en)
+  values ('Q-SAMPLE-v2', 'B9', 'B', 99, 'New question', array['1','2','3','4','5']);
+  update public.instruments set locked = true where instrument_id = 'Q-SAMPLE-v2';
+  begin
+    perform public.delete_items('Q-SAMPLE-v2', array['B2']);
+    raise exception 'FAIL: deleted from a locked version';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  begin
+    update public.items set text_en = 'changed' where instrument_id = 'Q-SAMPLE-v2' and item_code = 'B2';
+    raise exception 'FAIL: edited a locked version';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  update public.instruments set locked = false where instrument_id = 'Q-SAMPLE-v2';
+  -- questions with answers cannot be deleted, and nor can the version
+  res := public.commit_questionnaire_import('PILOT-Q', 'Q-SAMPLE-v2', 'v2.csv', 'hash-v2-test', '{}'::jsonb,
+    '[{"student_code":"D0001-DEM","values":{"B2":"3"}}]'::jsonb);
+  if (res->>'rows_accepted')::int <> 1 then raise exception 'FAIL: v2 import %', res; end if;
+  begin
+    perform public.delete_items('Q-SAMPLE-v2', array['B2', 'B3']);
+    raise exception 'FAIL: deleted a question that has answers';
+  exception when raise_exception then
+    if sqlerrm like 'FAIL%' then raise; end if;
+    if sqlerrm not like '%B2%' then raise exception 'FAIL: message does not name the answered question: %', sqlerrm; end if;
+  end;
+  begin
+    perform public.delete_instrument_version('Q-SAMPLE-v2');
+    raise exception 'FAIL: deleted a version that has answers';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  delete from public.questionnaire_responses where instrument_id = 'Q-SAMPLE-v2';
+  delete from public.questionnaire_imports where instrument_id = 'Q-SAMPLE-v2';
+  perform public.delete_instrument_version('Q-SAMPLE-v2');
+  if exists (select 1 from public.instruments where instrument_id = 'Q-SAMPLE-v2') then raise exception 'FAIL: version not deleted'; end if;
+  if (select count(*) from public.items where instrument_id = 'Q-SAMPLE') <> 9 then raise exception 'FAIL: original version changed'; end if;
+end $$;
+
+-- Team cannot manage versions (read-only) ----------------------------------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002', false);
+do $$
+begin
+  begin
+    perform public.new_instrument_version('Q-SAMPLE', 'Q-TEAM', '9');
+    raise exception 'FAIL: team made a questionnaire version';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+end $$;
+
+-- Student accounts: PI, team, coder and rater can create; teacher and data entry cannot --
+do $$
+declare codes text[];
+begin
+  -- team (still signed in from the block above)
+  select array_agg(c) into codes from public.generate_codes('DEMO-11A1', 2, 'T') c;
+  if array_length(codes, 1) <> 2 or codes[1] !~ '^T0001-[A-Z2-9]{3}$' then raise exception 'FAIL: team account codes %', codes; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000004', false);
+do $$
+declare codes text[]; n integer;
+begin
+  select array_agg(c) into codes from public.create_student_accounts('DEMO-11A1', array['S0500', ' s0501 ', 'S0500']) c;
+  if array_length(codes, 1) <> 2 or codes[1] !~ '^S0500-[A-Z2-9]{3}$' or codes[2] !~ '^S0501-' then raise exception 'FAIL: coder chosen IDs %', codes; end if;
+  begin
+    perform public.create_student_accounts('DEMO-11A1', array['S0500']);
+    raise exception 'FAIL: an ID was used twice';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  begin
+    perform public.create_student_accounts('DEMO-11A1', array['BAD-1']);
+    raise exception 'FAIL: malformed ID accepted';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  select count(*) into n from public.generate_codes('DEMO-11A1', 1, 'S');
+  if n <> 1 then raise exception 'FAIL: coder generate'; end if;
+  if (select count(*) from public.list_student_accounts('DEMO-11A1')) < 5 then raise exception 'FAIL: coder cannot list accounts'; end if;
+  if (select count(*) from public.list_account_classes()) < 1 then raise exception 'FAIL: coder cannot list classes'; end if;
+  -- coders still cannot read the participants table itself (consent flags and so on)
+  if (select count(*) from public.participants) <> 0 then raise exception 'FAIL: coder read participants'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000008', false);
+do $$
+declare n integer;
+begin
+  select count(*) into n from public.create_student_accounts('DEMO-11A1', array['R0001']);
+  if n <> 1 then raise exception 'FAIL: rater could not create an account'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003', false);
+do $$
+begin
+  begin
+    perform public.generate_codes('DEMO-11A1', 1, 'S');
+    raise exception 'FAIL: teacher created an account';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  begin
+    perform public.create_student_accounts('DEMO-11A1', array['S0900']);
+    raise exception 'FAIL: teacher created a chosen-ID account';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  if (select count(*) from public.list_student_accounts(null)) <> 0 then raise exception 'FAIL: teacher listed accounts'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000006', false);
+do $$
+begin
+  begin
+    perform public.generate_codes('DEMO-11A1', 1, 'S');
+    raise exception 'FAIL: data entry created an account';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+end $$;
+
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
 
@@ -256,6 +385,11 @@ begin
   begin
     perform public.whoami();
     raise exception 'FAIL: anon could call whoami';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.create_student_accounts('DEMO-11A1', array['S0999']);
+    raise exception 'FAIL: anon could create an account';
   exception when insufficient_privilege then null;
   end;
   begin
