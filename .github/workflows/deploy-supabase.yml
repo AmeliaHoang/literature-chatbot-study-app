@@ -1,12 +1,19 @@
-# Applies the database migrations and deploys the two edge functions to the
-# linked Supabase project. Runs only when started by hand.
-# Needs repository secrets SUPABASE_ACCESS_TOKEN and SUPABASE_DB_PASSWORD,
-# and the repository variable SUPABASE_PROJECT_REF.
+# Deploys the two edge functions (student and tutor) to the Supabase project,
+# and, only if you tick "apply_database", applies the database migrations too.
+# Runs only when started by hand.
+# Needs the repository secret SUPABASE_ACCESS_TOKEN and the repository
+# variable SUPABASE_PROJECT_REF. SUPABASE_DB_PASSWORD is needed only with
+# apply_database. Leave apply_database off if the database was set up with
+# supabase/setup_all.sql in the SQL editor.
 name: Deploy database and functions to Supabase
 
 on:
   workflow_dispatch:
     inputs:
+      apply_database:
+        description: "Also apply database migrations (leave off if you used setup_all.sql)"
+        type: boolean
+        default: false
       seed_demo:
         description: "Also load the codebook, reference data and demo data (first deploy only)"
         type: boolean
@@ -26,7 +33,9 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: latest
-      - run: supabase link --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --password "$SUPABASE_DB_PASSWORD"
-      - run: supabase db push --password "$SUPABASE_DB_PASSWORD" ${{ inputs.seed_demo && '--include-seed' || '' }}
+      - if: ${{ inputs.apply_database }}
+        run: supabase link --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --password "$SUPABASE_DB_PASSWORD"
+      - if: ${{ inputs.apply_database }}
+        run: supabase db push --password "$SUPABASE_DB_PASSWORD" ${{ inputs.seed_demo && '--include-seed' || '' }}
       - run: supabase functions deploy student --no-verify-jwt --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
       - run: supabase functions deploy tutor --no-verify-jwt --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"

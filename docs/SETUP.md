@@ -48,15 +48,15 @@ query**, paste and press **Run**. It ends with "Setup finished: 41 tables". It
 only works on an empty project. Then deploy the two functions with A or C.
 
 **C. From GitHub (no install).** In the repository's **Settings → Secrets and
-variables → Actions** add the secrets `SUPABASE_ACCESS_TOKEN` (create one at
-<https://supabase.com/dashboard/account/tokens>) and `SUPABASE_DB_PASSWORD`, and
-the variable `SUPABASE_PROJECT_REF`. Then **Actions → Deploy database and
-functions to Supabase → Run workflow**, ticking *load the codebook…* the first
-time.
+variables → Actions** add the secret `SUPABASE_ACCESS_TOKEN` (create one at
+<https://supabase.com/dashboard/account/tokens>) and the variable
+`SUPABASE_PROJECT_REF` (the part of your project address before
+`.supabase.co`). Then **Actions → Deploy database and functions to Supabase →
+Run workflow**. This deploys the two functions. Tick *apply_database* (and add
+the secret `SUPABASE_DB_PASSWORD`) only for a project that was **not** set up
+with B; leave it off after B, because the tables already exist.
 
-*Cách A: chạy các lệnh trên ở máy tính. Cách B: mở file `supabase/setup_all.sql`, sao chép toàn bộ, dán vào SQL Editor của Supabase và bấm Run. Cách C: thêm hai secret và một biến trong
-Settings của kho GitHub, rồi chạy workflow "Deploy database and functions to
-Supabase", lần đầu đánh dấu ô nạp dữ liệu mẫu.*
+*Cách A: chạy các lệnh trên ở máy tính. Cách B: mở file `supabase/setup_all.sql`, sao chép toàn bộ, dán vào SQL Editor của Supabase và bấm Run. Cách C: thêm secret `SUPABASE_ACCESS_TOKEN` và biến `SUPABASE_PROJECT_REF` trong Settings của kho GitHub, rồi chạy workflow "Deploy database and functions to Supabase" để triển khai hai dịch vụ. Chỉ đánh dấu ô apply_database nếu cơ sở dữ liệu chưa được tạo bằng cách B.*
 
 The demo data (school `DEMO`, codes `D0001-DEM` to `D0003-DEM`, sample passages)
 is for trying the app. Remove it before the pilot: **Admin → Remove demo data**.
