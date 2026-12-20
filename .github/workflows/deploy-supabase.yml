@@ -64,6 +64,6 @@ jobs:
       - if: ${{ inputs.apply_database }}
         run: supabase link --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --password "$SUPABASE_DB_PASSWORD"
       - if: ${{ inputs.apply_database }}
-        run: supabase db push --password "$SUPABASE_DB_PASSWORD" ${{ inputs.seed_demo && '--include-seed' || '' }}
-      - run: supabase functions deploy student --no-verify-jwt --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
-      - run: supabase functions deploy tutor --no-verify-jwt --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
+        run: supabase db push --yes --password "$SUPABASE_DB_PASSWORD" ${{ inputs.seed_demo && '--include-seed' || '' }}
+      - run: supabase functions deploy student --no-verify-jwt --yes --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
+      - run: supabase functions deploy tutor --no-verify-jwt --yes --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
