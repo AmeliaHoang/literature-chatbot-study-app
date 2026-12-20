@@ -126,7 +126,10 @@ The screens are static files. GitHub Pages can serve them:
    Pages or Netlify.
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
 3. **Settings → Secrets and variables → Actions → Variables:** add
-   `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (step 1).
+   `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (step 1). Use the
+   **publishable** key (starts with `sb_publishable_`), copied whole, with no
+   quote marks. The workflow checks the key with Supabase and stops with a
+   message if Supabase refuses it.
 4. **Actions → Deploy to GitHub Pages → Run workflow.** The site appears at
    `https://ameliahoang.github.io/literature-chatbot-study-app/`.
 

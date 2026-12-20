@@ -108,7 +108,7 @@ function home(role: Me["role"]) {
   return ({ pi: "dashboard", team: "dashboard", coder: "coding", rater: "rating", data_entry: "paper", teacher: "proctor" } as const)[role];
 }
 
-function Shell({ children, nav }: { children: ReactNode; nav?: ReactNode }) {
+function Shell({ children, nav, signedIn = true }: { children: ReactNode; nav?: ReactNode; signedIn?: boolean }) {
   const L = useL();
   return (
     <div className="staff">
@@ -121,7 +121,7 @@ function Shell({ children, nav }: { children: ReactNode; nav?: ReactNode }) {
       </header>
       <div className="staff-body">
         {nav}
-        <main><SetPassword />{children}</main>
+        <main>{signedIn && <SetPassword />}{children}</main>
       </div>
     </div>
   );
@@ -168,11 +168,25 @@ function SignIn() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErrRaw] = useState<string | null>(null);
+  const [linkError] = useState(() => {
+    const v = sessionStorage.getItem("study-link-error");
+    sessionStorage.removeItem("study-link-error");
+    return v;
+  });
+  const setErr = (m: string | null) => setErrRaw(m && /invalid api key/i.test(m)
+    ? L("Trang web chưa kết nối được với Supabase (khoá không hợp lệ). Nghiên cứu viên chính cần kiểm tra biến VITE_SUPABASE_ANON_KEY trên GitHub.",
+        "This site cannot reach Supabase (the key was refused). The principal investigator needs to check the VITE_SUPABASE_ANON_KEY variable on GitHub.")
+    : m);
   return (
-    <Shell>
+    <Shell signedIn={false}>
       <form className="card narrow" onSubmit={(e) => e.preventDefault()}>
         <h1>{L("Đăng nhập nhóm nghiên cứu", "Staff sign-in")}</h1>
+        {linkError && (
+          <p className="warn">{L(
+            "Liên kết trong email đã được dùng hoặc đã hết hạn. Nhập email của bạn rồi bấm “Quên / đặt mật khẩu” để nhận liên kết mới.",
+            "The link in that email was already used or has expired. Type your email and press “Forgot or set password” to get a new one.")}</p>
+        )}
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" /></label>
         <label>{L("Mật khẩu", "Password")}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></label>
         <ErrorNote error={err} />
@@ -209,7 +223,14 @@ function SetPassword() {
       <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={10} autoComplete="new-password" />
       <Busy className="primary" disabled={pw.length < 10} onClick={async () => {
         const { error } = await supabase.auth.updateUser({ password: pw });
-        if (error) throw error;
+        if (error) {
+          if (/session/i.test(error.message)) {
+            sessionStorage.removeItem("study-set-password");
+            throw new Error(L("Phiên đăng nhập từ email không còn. Hãy yêu cầu liên kết mới bằng nút “Quên / đặt mật khẩu”.",
+              "The sign-in from the email link is gone. Ask for a new link with “Forgot or set password”."));
+          }
+          throw error;
+        }
         sessionStorage.removeItem("study-set-password");
         setShow(false);
       }}>{L("Lưu", "Save")}</Busy>

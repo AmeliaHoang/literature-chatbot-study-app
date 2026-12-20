@@ -26,18 +26,41 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Check settings
+        id: settings
+        env:
+          RAW_URL: ${{ vars.VITE_SUPABASE_URL }}
+          RAW_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: |
-          if [ -z "${{ vars.VITE_SUPABASE_URL }}" ] || [ -z "${{ vars.VITE_SUPABASE_ANON_KEY }}" ]; then
-            echo "Set the repository variables VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY first (see docs/SETUP.md)."
+          # Remove spaces, line breaks and quote marks that are easy to paste by mistake.
+          clean() { printf '%s' "$1" | tr -d ' \t\r\n"'"'"'' ; }
+          url="$(clean "$RAW_URL")"; url="${url%/}"
+          key="$(clean "$RAW_KEY")"; key="${key#VITE_SUPABASE_ANON_KEY=}"
+          if [ -z "$url" ] || [ -z "$key" ]; then
+            echo "::error::Set the repository variables VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY first (see docs/SETUP.md)."
             exit 1
           fi
+          case "$key" in
+            sb_secret_*) echo "::error::VITE_SUPABASE_ANON_KEY holds a SECRET key. Use the publishable key (starts with sb_publishable_), and rotate the secret key in Supabase."; exit 1 ;;
+          esac
+          case "$url" in
+            https://*.supabase.co) ;;
+            *) echo "::error::VITE_SUPABASE_URL should look like https://<project>.supabase.co"; exit 1 ;;
+          esac
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $key" "$url/auth/v1/settings")
+          if [ "$code" != "200" ]; then
+            echo "::error::Supabase refused the key in VITE_SUPABASE_ANON_KEY (HTTP $code). Copy the publishable key again from Supabase: Project Settings -> API Keys."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Supabase accepted the key."
       - run: npm ci
         working-directory: web
       - run: npm run build
         working-directory: web
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_URL: ${{ steps.settings.outputs.url }}
+          VITE_SUPABASE_ANON_KEY: ${{ steps.settings.outputs.key }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

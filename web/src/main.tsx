@@ -13,9 +13,16 @@ async function start() {
   // Invite and password e-mails come back with tokens in the URL hash. Let the
   // Supabase client read them, then move to the staff area.
   const h = location.hash;
-  if (/access_token=|error_description=/.test(h)) {
-    if (/type=(recovery|invite|signup)/.test(h)) sessionStorage.setItem("study-set-password", "1");
-    await supabase.auth.getSession();
+  if (/access_token=|error_description=|error_code=/.test(h)) {
+    const params = new URLSearchParams(h.replace(/^#\/?/, ""));
+    const { data } = await supabase.auth.getSession();
+    if (data.session && /^(recovery|invite|signup)$/.test(params.get("type") ?? "")) {
+      sessionStorage.setItem("study-set-password", "1");
+    } else if (!data.session) {
+      // The link was already used, expired, or the site could not reach Supabase.
+      sessionStorage.removeItem("study-set-password");
+      sessionStorage.setItem("study-link-error", params.get("error_code") ?? params.get("error") ?? "no_session");
+    }
     history.replaceState(null, "", `${location.pathname}${location.search}#/staff`);
   }
   createRoot(document.getElementById("root")!).render(
