@@ -36,16 +36,31 @@ function secret(cfg: ProviderConfig): string {
 const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
 const withReminder = (system: string, reminder?: string) => (reminder ? `${system}\n\n${reminder}` : system);
 
-async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 45000) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 300)}`);
-  return JSON.parse(text);
+/** Statuses that mean "busy or briefly down": worth waiting and trying again. */
+const BUSY = new Set([429, 500, 502, 503, 504]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * POST JSON and parse the answer. When the provider says it is busy (429 or
+ * 5xx), wait and try again, up to `waits.length` more times. A provider can
+ * also be named in the error, so the log shows what it said.
+ */
+async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 45000, waits = [1500, 4000]) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await res.text();
+    if (res.ok) return JSON.parse(text);
+    if (BUSY.has(res.status) && attempt < waits.length) {
+      await sleep(waits[attempt]);
+      continue;
+    }
+    throw new Error(`${res.status} ${text.slice(0, 300)}`);
+  }
 }
 
 // --- Anthropic (Claude), official SDK ----------------------------------------
@@ -178,30 +193,44 @@ function copilotStudio(cfg: ProviderConfig): CallModel {
 
 // --- Google Gemini ---------------------------------------------------------------
 function google(cfg: ProviderConfig): CallModel {
+  // params.fallback_model: another Gemini model to try when the main one is
+  // busy (Google returns 503 "high demand", most often on the free tier).
+  const fallback = typeof cfg.params.fallback_model === "string" ? cfg.params.fallback_model.trim() : "";
+  const models = [cfg.model.trim(), ...(fallback && fallback !== cfg.model.trim() ? [fallback] : [])];
   return async (system, messages, reminder) => {
-    const json = await postJson(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`,
-      { "x-goog-api-key": secret(cfg) },
-      {
-        ...(system || reminder ? { systemInstruction: { parts: [{ text: withReminder(system, reminder) }] } } : {}),
-        contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-        generationConfig: {
-          maxOutputTokens: num(cfg.params.max_tokens, 1024),
-          ...(typeof cfg.params.temperature === "number" ? { temperature: cfg.params.temperature } : {}),
-        },
+    const key = secret(cfg);
+    const body = {
+      ...(system || reminder ? { systemInstruction: { parts: [{ text: withReminder(system, reminder) }] } } : {}),
+      contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+      generationConfig: {
+        maxOutputTokens: num(cfg.params.max_tokens, 1024),
+        ...(typeof cfg.params.temperature === "number" ? { temperature: cfg.params.temperature } : {}),
       },
-    );
-    const cand = json.candidates?.[0];
-    return {
-      text: (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join(""),
-      refused: cand?.finishReason === "SAFETY" || cand?.finishReason === "PROHIBITED_CONTENT",
-      tokens_in: json.usageMetadata?.promptTokenCount,
-      tokens_out: json.usageMetadata?.candidatesTokenCount,
     };
+    let lastError: unknown;
+    for (const model of models) {
+      try {
+        const json = await postJson(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          { "x-goog-api-key": key },
+          body,
+        );
+        const cand = json.candidates?.[0];
+        return {
+          text: (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join(""),
+          refused: cand?.finishReason === "SAFETY" || cand?.finishReason === "PROHIBITED_CONTENT",
+          tokens_in: json.usageMetadata?.promptTokenCount,
+          tokens_out: json.usageMetadata?.candidatesTokenCount,
+        };
+      } catch (err) {
+        lastError = models.length > 1 ? new Error(`${model}: ${String(err)}`) : err;
+        if (!/^Error: (429|5\d\d) /.test(String(err))) throw lastError; // only a busy model moves on to the backup
+      }
+    }
+    throw lastError;
   };
 }
 
-/** `ctx` (passage, questions, current question) is used only by the practice tutor. */
 export function makeProvider(cfg: ProviderConfig, ctx?: MockContext): CallModel {
   switch (cfg.provider) {
     case "anthropic": return anthropic(cfg);

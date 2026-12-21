@@ -176,7 +176,7 @@ Set these in **Tutor settings** (model field and parameters JSON):
 | `openai` | a model id | `{"max_tokens": 1024}` |
 | `azure_openai` | your **deployment name** | `{"endpoint": "https://<resource>.openai.azure.com", "api_version": "2024-10-21", "max_tokens": 1024}` |
 | `copilot_studio` | a label for the agent | `{"agent_version": "1.0", "reply_timeout_ms": 25000}`; the system prompt and passage are sent as the first message, the agent's own instructions stay in Copilot Studio |
-| `google` | a Gemini model id | `{"max_tokens": 1024}` |
+| `google` | a Gemini model id | `{"max_tokens": 1024, "fallback_model": "<another Gemini model id>"}`; when Google answers that the model is busy (503 "high demand", common on the free tier), the tutor waits and tries again, then tries the fallback model |
 | `openrouter` / `openai_compatible` | a model id | `{"base_url": "https://…/v1"}` for compatible endpoints |
 
 A provider refusal, an error after one retry, or a reply blocked on every try

@@ -13,7 +13,7 @@ const PARAM_HINTS: Record<string, string> = {
   openai: '{"max_tokens": 1024}',
   azure_openai: '{"endpoint": "https://YOUR-RESOURCE.openai.azure.com", "api_version": "2024-10-21", "max_tokens": 1024}',
   copilot_studio: '{"directline_base": "https://directline.botframework.com", "reply_timeout_ms": 25000, "agent_version": "1.0"}',
-  google: '{"max_tokens": 1024}',
+  google: '{"max_tokens": 1024, "fallback_model": ""}',
   openrouter: '{"max_tokens": 1024}',
   openai_compatible: '{"base_url": "https://your-endpoint/v1", "max_tokens": 1024}',
 };
