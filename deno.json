@@ -1,6 +1,6 @@
 {
   "tasks": {
     "check": "deno check supabase/functions/student/index.ts supabase/functions/tutor/index.ts",
-    "test": "deno test supabase/functions/tests"
+    "test": "deno test --allow-env=GOOGLE_API_KEY supabase/functions/tests"
   }
 }
