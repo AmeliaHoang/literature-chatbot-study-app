@@ -187,11 +187,14 @@ provider and model answered. Example with Groq as the backup (add the secret
 
 ```json
 {"max_tokens": 1024,
- "fallback": {"provider": "openai_compatible", "model": "llama-3.3-70b-versatile",
+ "fallback": {"provider": "openai_compatible", "model": "openai/gpt-oss-120b",
               "base_url": "https://api.groq.com/openai/v1"}}
 ```
 
-The backup's own key can use another name with `"api_key_secret": "LLM_GROQ_API_KEY"`
+Groq's model list changes; check its Models page for a current id (the
+Llama models moved to its paid Enterprise plan in 2026). With a backup set, the
+tutor waits 20 seconds for the main provider before switching
+(`"timeout_ms"` changes this). The backup's own key can use another name with `"api_key_secret": "LLM_GROQ_API_KEY"`
 inside `fallback`. The backup is a different model, so note it in the study
 record and freeze the version only after trying both.
 

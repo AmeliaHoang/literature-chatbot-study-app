@@ -34,6 +34,8 @@ function secret(cfg: ProviderConfig): string {
 }
 
 const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
+/** How long to wait for one answer: params.timeout_ms, else 45 seconds. */
+const timeoutOf = (cfg: ProviderConfig) => num(cfg.params.timeout_ms, 45000);
 const withReminder = (system: string, reminder?: string) => (reminder ? `${system}\n\n${reminder}` : system);
 
 /** Statuses that mean "busy or briefly down": worth waiting and trying again. */
@@ -109,7 +111,7 @@ function chatCompletions(url: string, headers: Record<string, string>, cfg: Prov
     body[tokenParam] = num(cfg.params.max_tokens, 1024);
     if (typeof cfg.params.temperature === "number") body.temperature = cfg.params.temperature;
     if (typeof cfg.params.reasoning_effort === "string") body.reasoning_effort = cfg.params.reasoning_effort;
-    const json = await postJson(url, headers, body);
+    const json = await postJson(url, headers, body, timeoutOf(cfg));
     const choice = json.choices?.[0];
     return {
       text: choice?.message?.content ?? "",
@@ -214,6 +216,7 @@ function google(cfg: ProviderConfig): CallModel {
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
           { "x-goog-api-key": key },
           body,
+          timeoutOf(cfg),
         );
         const cand = json.candidates?.[0];
         return {
@@ -275,7 +278,12 @@ export function makeProvider(cfg: ProviderConfig, ctx?: MockContext): CallModel 
       return () => Promise.reject(err); // e.g. a missing key: fail at call time so the backup can step in
     }
   };
-  const main = backupCfg ? build(cfg) : single(cfg, ctx);
+  // With a backup ready, wait less for the main provider before switching
+  // (20 seconds unless params.timeout_ms says otherwise).
+  const mainCfg = backupCfg && typeof cfg.params.timeout_ms !== "number"
+    ? { ...cfg, params: { ...cfg.params, timeout_ms: 20000 } }
+    : cfg;
+  const main = backupCfg ? build(mainCfg) : single(cfg, ctx);
   const tag = (c: ProviderConfig) => (r: ModelReply): ModelReply => ({ ...r, provider: r.provider ?? c.provider, model: r.model ?? c.model });
   if (!backupCfg) return (system, messages, reminder) => main(system, messages, reminder).then(tag(cfg));
   const backup = build(backupCfg);

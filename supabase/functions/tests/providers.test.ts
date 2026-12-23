@@ -49,7 +49,7 @@ Deno.test("Gemini: a wrong key is not retried and names the problem", async () =
 const groqOk = (text: string) => ({ status: 200, body: { choices: [{ message: { content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 3 } } });
 const withGroq = {
   provider: "google", model: "main-model",
-  params: { fallback: { provider: "openai_compatible", model: "llama-3.3-70b-versatile", base_url: "https://api.groq.com/openai/v1" } },
+  params: { fallback: { provider: "openai_compatible", model: "openai/gpt-oss-120b", base_url: "https://api.groq.com/openai/v1" } },
 };
 
 Deno.test("Gemini answers: the reply is tagged with Gemini and the backup is not called", async () => {
@@ -65,7 +65,7 @@ Deno.test("Gemini stays busy: Groq answers and the reply names Groq's model", as
   const f = stubFetch([busy, busy, busy, groqOk("From Groq")]);
   try {
     const r = await makeProvider(withGroq)("sys", [{ role: "user", content: "hi" }]);
-    assertEquals([r.text, r.provider, r.model], ["From Groq", "openai_compatible", "llama-3.3-70b-versatile"]);
+    assertEquals([r.text, r.provider, r.model], ["From Groq", "openai_compatible", "openai/gpt-oss-120b"]);
     assertEquals(f.calls[3], "https://api.groq.com/openai/v1/chat/completions");
   } finally { f.restore(); }
 });
@@ -84,4 +84,19 @@ Deno.test("when both fail, the error names both providers", async () => {
   try {
     await assertRejects(() => makeProvider(withGroq)("sys", [{ role: "user", content: "hi" }]), Error, "backup openai_compatible");
   } finally { f.restore(); }
+});
+
+Deno.test("Gemini times out: Groq answers", async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = ((url: string) => {
+    calls.push(String(url));
+    if (String(url).includes("generativelanguage")) return Promise.reject(new DOMException("Signal timed out.", "TimeoutError"));
+    return Promise.resolve(new Response(JSON.stringify(groqOk("From Groq").body), { status: 200 }));
+  }) as typeof fetch;
+  try {
+    const r = await makeProvider(withGroq)("sys", [{ role: "user", content: "hi" }]);
+    assertEquals([r.text, r.provider], ["From Groq", "openai_compatible"]);
+    assertEquals(calls.length, 2);
+  } finally { globalThis.fetch = original; }
 });
