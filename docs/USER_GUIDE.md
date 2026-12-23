@@ -205,14 +205,16 @@ Chỉ nghiên cứu viên chính sửa được; nhóm nghiên cứu xem.
 
 *For: Principal investigator, Research team*
 
-- **Results:** each student's results by round and class; press **Log** to replay the chat, including blocked and regenerated replies.
+- **Results:** each student's results; pick a **Round** and a **Class** from the drop-down lists. Press **Log** to replay the chat, including blocked and regenerated replies.
+- **Export the ticked rows:** tick students one by one, or press **Select all** / **Deselect all**, then **Export Excel (.xlsx)** or **Export CSV**. Every export is recorded.
 - **Indicators:** log indicators (time, number of turns, copies from the chat …).
 - **Exports:** download CSV files with one row per student, one row per turn, or every tutor try. Withdrawn students and students without full consent are left out. Every export is recorded.
 - **Class reports:** class-level figures for teachers; small groups are hidden.
 
 ### Xem kết quả và xuất dữ liệu
 
-- **Xem kết quả:** kết quả từng học sinh theo vòng và lớp; bấm **Log** để xem lại cuộc trò chuyện, kể cả các lần trả lời bị chặn và tạo lại.
+- **Xem kết quả:** kết quả từng học sinh; chọn **Vòng** và **Lớp** trong danh sách thả xuống. Bấm **Log** để xem lại cuộc trò chuyện, kể cả các lần trả lời bị chặn và tạo lại.
+- **Xuất các dòng đã chọn:** đánh dấu từng học sinh, hoặc bấm **Chọn tất cả** / **Bỏ chọn tất cả**, rồi bấm **Xuất Excel (.xlsx)** hoặc **Xuất CSV**. Mỗi lần xuất được ghi nhật ký.
 - **Chỉ số:** chỉ số nhật ký (thời gian, số lượt hỏi, sao chép từ khung trò chuyện…).
 - **Xuất dữ liệu:** tải CSV một dòng mỗi học sinh, một dòng mỗi lượt hỏi, hoặc mọi lần thử của trợ lý. Học sinh đã rút hoặc chưa đủ đồng ý không có trong dữ liệu xuất. Mỗi lần xuất được ghi nhật ký.
 - **Báo cáo lớp:** số liệu cấp lớp cho giáo viên; nhóm nhỏ bị ẩn.
