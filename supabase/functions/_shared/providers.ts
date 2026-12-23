@@ -221,6 +221,7 @@ function google(cfg: ProviderConfig): CallModel {
           refused: cand?.finishReason === "SAFETY" || cand?.finishReason === "PROHIBITED_CONTENT",
           tokens_in: json.usageMetadata?.promptTokenCount,
           tokens_out: json.usageMetadata?.candidatesTokenCount,
+          model,
         };
       } catch (err) {
         lastError = models.length > 1 ? new Error(`${model}: ${String(err)}`) : err;
@@ -231,7 +232,7 @@ function google(cfg: ProviderConfig): CallModel {
   };
 }
 
-export function makeProvider(cfg: ProviderConfig, ctx?: MockContext): CallModel {
+function single(cfg: ProviderConfig, ctx?: MockContext): CallModel {
   switch (cfg.provider) {
     case "anthropic": return anthropic(cfg);
     case "openai": return openai(cfg);
@@ -243,6 +244,52 @@ export function makeProvider(cfg: ProviderConfig, ctx?: MockContext): CallModel 
     case "mock": return mockProvider(ctx);
     default: throw new Error(`Unknown provider ${cfg.provider}`);
   }
+}
+
+/** The backup provider named in params.fallback, if any. It has no backup of its own. */
+export function fallbackConfig(cfg: ProviderConfig): ProviderConfig | null {
+  const f = cfg.params?.fallback;
+  if (!f || typeof f !== "object" || Array.isArray(f)) return null;
+  const { provider, model, ...params } = f as Record<string, unknown>;
+  if (typeof provider !== "string" || !provider || typeof model !== "string" || !model) return null;
+  delete params.fallback;
+  return { provider, model, params };
+}
+
+/**
+ * The model call for a tutor version. With params.fallback set, for example
+ * {"provider": "openai_compatible", "model": "...", "base_url": "..."}, a call
+ * that fails on the main provider (busy, down, or a missing key) goes to the
+ * backup provider instead. Each reply names the provider and model that wrote
+ * it, so the log shows which one answered. A reply the main provider does
+ * write is never sent to the backup, so the guard sees every reply as usual.
+ *
+ * `ctx` (passage, questions, current question) is used only by the practice tutor.
+ */
+export function makeProvider(cfg: ProviderConfig, ctx?: MockContext): CallModel {
+  const backupCfg = fallbackConfig(cfg);
+  const build = (c: ProviderConfig): CallModel => {
+    try {
+      return single(c, ctx);
+    } catch (err) {
+      return () => Promise.reject(err); // e.g. a missing key: fail at call time so the backup can step in
+    }
+  };
+  const main = backupCfg ? build(cfg) : single(cfg, ctx);
+  const tag = (c: ProviderConfig) => (r: ModelReply): ModelReply => ({ ...r, provider: r.provider ?? c.provider, model: r.model ?? c.model });
+  if (!backupCfg) return (system, messages, reminder) => main(system, messages, reminder).then(tag(cfg));
+  const backup = build(backupCfg);
+  return async (system, messages, reminder) => {
+    try {
+      return tag(cfg)(await main(system, messages, reminder));
+    } catch (mainErr) {
+      try {
+        return tag(backupCfg)(await backup(system, messages, reminder));
+      } catch (backupErr) {
+        throw new Error(`${cfg.provider} ${cfg.model}: ${String(mainErr)} | backup ${backupCfg.provider} ${backupCfg.model}: ${String(backupErr)}`);
+      }
+    }
+  };
 }
 
 export type { ChatMessage };

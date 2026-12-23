@@ -179,6 +179,26 @@ Set these in **Tutor settings** (model field and parameters JSON):
 | `google` | a Gemini model id | `{"max_tokens": 1024, "fallback_model": "<another Gemini model id>"}`; when Google answers that the model is busy (503 "high demand", common on the free tier), the tutor waits and tries again, then tries the fallback model |
 | `openrouter` / `openai_compatible` | a model id | `{"base_url": "https://…/v1"}` for compatible endpoints |
 
+**Automatic switch to a backup provider.** Any provider's parameters can name
+a backup in `fallback`. When the main provider fails (busy, down, or its key is
+missing), that turn goes to the backup instead, and the log records which
+provider and model answered. Example with Groq as the backup (add the secret
+`COMPAT_API_KEY` with your Groq key):
+
+```json
+{"max_tokens": 1024,
+ "fallback": {"provider": "openai_compatible", "model": "llama-3.3-70b-versatile",
+              "base_url": "https://api.groq.com/openai/v1"}}
+```
+
+The backup's own key can use another name with `"api_key_secret": "LLM_GROQ_API_KEY"`
+inside `fallback`. The backup is a different model, so note it in the study
+record and freeze the version only after trying both.
+
+*Chuyển sang nhà cung cấp dự phòng: thêm `fallback` vào tham số. Khi nhà cung
+cấp chính bận hoặc lỗi, lượt đó do nhà cung cấp dự phòng trả lời, và nhật ký ghi
+rõ nhà cung cấp và mô hình đã trả lời.*
+
 A provider refusal, an error after one retry, or a reply blocked on every try
 never shows the raw output to the student: they see the fixed hint or the
 "tutor unavailable" message, and everything is logged.

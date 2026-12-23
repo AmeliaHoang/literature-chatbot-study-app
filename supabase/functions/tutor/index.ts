@@ -144,8 +144,12 @@ async function chat(db: SupabaseClient, body: Record<string, any>) {
   });
 
   const shown = pii.flagged ? `${PII_REMINDER[lang]}\n\n${result.text_shown}` : result.text_shown;
+  // When a backup provider wrote the reply that was shown, log that provider and model.
+  const answered = result.outcome === "passed" ? result.tries[result.tries.length - 1] : undefined;
   return await store(db, {
     ...base,
+    ...(answered?.provider ? { provider: answered.provider } : {}),
+    ...(answered?.model ? { model: answered.model } : {}),
     outcome: result.outcome,
     text_shown: shown,
     tries: result.tries,

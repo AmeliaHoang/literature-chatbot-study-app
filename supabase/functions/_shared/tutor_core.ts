@@ -15,6 +15,9 @@ export interface ModelReply {
   tokens_in?: number;
   tokens_out?: number;
   refused?: boolean;
+  /** Which provider and model wrote this reply (set when a backup provider can answer). */
+  provider?: string;
+  model?: string;
 }
 
 /** `reminder` is an extra instruction added after the (cacheable) system prompt on a regenerated try. */
@@ -32,6 +35,8 @@ export interface TryRecord {
   latency_ms: number;
   tokens_in?: number;
   tokens_out?: number;
+  provider?: string;
+  model?: string;
   error?: string;
 }
 
@@ -119,6 +124,8 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
       latency_ms: now() - t0,
       tokens_in: reply.tokens_in,
       tokens_out: reply.tokens_out,
+      ...(reply.provider ? { provider: reply.provider } : {}),
+      ...(reply.model ? { model: reply.model } : {}),
     });
     if (guard.passed) return finish("passed", reply.text.trim());
     guardHits++;
