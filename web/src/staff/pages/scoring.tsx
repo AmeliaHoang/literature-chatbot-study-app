@@ -264,3 +264,110 @@ function Disagreements({ round, scheme, canResolve }: { round: number; scheme: a
     </>
   );
 }
+
+interface SaRow {
+  attempt_id: string; student_code: string; class_code: string; round_id: string; form_id: string;
+  item_id: string; item_number: number; part: string; stem: string; rubric: string | null; model_answer: string | null;
+  max_score: number; response: string | null; final_score: number | null; grade_source: string | null;
+  graded_by_label: string | null; graded_at: string | null;
+}
+
+/** Score steps offered for a short answer: whole and half points up to the maximum. */
+export function scoreSteps(max: number): number[] {
+  const out: number[] = [];
+  for (let s = 0; s <= max + 1e-9; s += 0.5) out.push(Math.round(s * 2) / 2);
+  return out;
+}
+
+export function GradeShortAnswers() {
+  const L = useL();
+  const me = useMe();
+  const [round, setRound] = useState("");
+  const [cls, setCls] = useState("");
+  const [item, setItem] = useState("");
+  const [onlyUngraded, setOnlyUngraded] = useState(true);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // The full list (for the drop-downs and the count), filtered on the page.
+  const all = useAsync(() => q<SaRow[]>(supabase.rpc("sa_grading_list", { p_round: null, p_class: null, p_item: null, p_only_ungraded: false })));
+  const rows = all.data ?? [];
+  const uniq = (xs: string[]) => [...new Set(xs)].sort();
+  const items = useMemo(() => {
+    const m = new Map<string, SaRow>();
+    for (const r of rows) if (!m.has(r.item_id)) m.set(r.item_id, r);
+    return [...m.values()].sort((a, b) => a.item_id.localeCompare(b.item_id));
+  }, [rows]);
+  const shown = rows.filter((r) => (!round || r.round_id === round) && (!cls || r.class_code === cls) && (!item || r.item_id === item)
+    && (!onlyUngraded || r.final_score === null));
+  const inScope = rows.filter((r) => (!round || r.round_id === round) && (!cls || r.class_code === cls) && (!item || r.item_id === item));
+  const graded = inScope.filter((r) => r.final_score !== null).length;
+  const key = (r: SaRow) => `${r.attempt_id}/${r.item_id}`;
+  const save = async (r: SaRow, score: number | null) => {
+    setSaveError(null);
+    try {
+      await q(supabase.rpc("grade_short_answer", { p_attempt_id: r.attempt_id, p_item_id: r.item_id, p_score: score }));
+      setDraft((d) => { const n = { ...d }; delete n[key(r)]; return n; });
+      await all.reload();
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <Page title={L("Chấm câu trả lời ngắn", "Grade short answers")}>
+      <p className="muted small">{L(
+        "Chấm câu trả lời ngắn của bài làm có trợ lý theo hướng dẫn chấm. Điểm lưu ở đây là điểm cuối cùng và hiện ngay ở trang Xem kết quả. Chỉ hiện học sinh đã đồng ý và các phần đã nộp; giáo viên chỉ thấy lớp của mình. Mọi lần chấm được ghi nhật ký.",
+        "Grade the short answers from the logged task against the rubric. A grade saved here is the final score and shows at once on the Results page. Only consenting students and submitted parts are listed; teachers see only their own classes. Every grade is recorded in the audit log.")}</p>
+      {me.role === "teacher" && <p className="muted small">{L("Bạn chỉ thấy mã học sinh, không có tên.", "You see student codes only, never names.")}</p>}
+      <div className="row">
+        <label>{L("Vòng", "Round")}<select value={round} onChange={(e) => setRound(e.target.value)}>
+          <option value="">{L("Tất cả các vòng", "All rounds")}</option>
+          {uniq(rows.map((r) => r.round_id)).map((x) => <option key={x} value={x}>{x}</option>)}
+        </select></label>
+        <label>{L("Lớp", "Class")}<select value={cls} onChange={(e) => setCls(e.target.value)}>
+          <option value="">{L("Tất cả các lớp", "All classes")}</option>
+          {uniq(rows.map((r) => r.class_code)).map((x) => <option key={x} value={x}>{x}</option>)}
+        </select></label>
+        <label>{L("Câu hỏi", "Question")}<select value={item} onChange={(e) => setItem(e.target.value)}>
+          <option value="">{L("Tất cả các câu", "All questions")}</option>
+          {items.map((i) => <option key={i.item_id} value={i.item_id}>{i.item_id} · {L("câu", "Q")} {i.item_number}</option>)}
+        </select></label>
+        <label className="inline"><input type="checkbox" checked={onlyUngraded} onChange={(e) => setOnlyUngraded(e.target.checked)} />{L("Chỉ câu chưa chấm", "Ungraded only")}</label>
+      </div>
+      <p><b>{L(`Đã chấm ${graded} / ${inScope.length}`, `${graded} of ${inScope.length} graded`)}</b></p>
+      <ErrorNote error={all.error ?? saveError} />
+      {all.loading && !all.data && <p className="muted">…</p>}
+      {!all.loading && shown.length === 0 && <p>{onlyUngraded ? L("Không còn câu nào cần chấm ở đây.", "Nothing left to grade here.") : L("Không có câu trả lời nào.", "No answers here.")}</p>}
+      {shown.map((r) => {
+        const k = key(r);
+        const value = draft[k] ?? (r.final_score === null ? "" : String(r.final_score));
+        const changed = draft[k] !== undefined && draft[k] !== (r.final_score === null ? "" : String(r.final_score));
+        return (
+          <div key={k} className="card">
+            <p className="muted small">{r.student_code} · {r.class_code} · {r.round_id} · {r.form_id} · {r.part === "part1" ? L("Phần 1 (có trợ lý)", "Part 1 (with tutor)") : L("Phần 2 (tự làm)", "Part 2 (alone)")}</p>
+            <p><b>{L("Câu", "Q")} {r.item_number}. {r.stem}</b></p>
+            <p className="answer">{r.response?.trim() ? r.response : <i>{L("(bỏ trống)", "(blank)")}</i>}</p>
+            <details><summary>{L("Hướng dẫn chấm và đáp án mẫu", "Rubric and model answer")}</summary>
+              {r.rubric && <p>{r.rubric}</p>}
+              {r.model_answer && <p className="muted"><i>{L("Đáp án mẫu: ", "Model answer: ")}</i>{r.model_answer}</p>}
+            </details>
+            <div className="row">
+              {scoreSteps(Number(r.max_score)).map((s) => (
+                <label key={s} className="inline"><input type="radio" name={k} checked={value !== "" && Number(value) === s} onChange={() => setDraft({ ...draft, [k]: String(s) })} />{s}</label>
+              ))}
+              <span className="muted small">/ {r.max_score}</span>
+              <Busy className="primary" disabled={!changed || value === ""} onClick={() => save(r, Number(value))}>{L("Lưu điểm", "Save grade")}</Busy>
+              {r.final_score !== null && <Busy onClick={() => save(r, null)}>{L("Xoá điểm", "Clear grade")}</Busy>}
+            </div>
+            {r.final_score !== null && (
+              <p className="muted small">{r.grade_source === "ratings"
+                ? L("Điểm từ người chấm độc lập (trung bình).", "Score from the blinded raters (mean).")
+                : L(`Đã chấm: ${r.final_score} · bởi ${r.graded_by_label ?? "?"} · ${r.graded_at ? new Date(r.graded_at).toLocaleString() : ""}`,
+                    `Graded ${r.final_score} by ${r.graded_by_label ?? "?"} · ${r.graded_at ? new Date(r.graded_at).toLocaleString() : ""}`)}</p>
+            )}
+          </div>
+        );
+      })}
+    </Page>
+  );
+}

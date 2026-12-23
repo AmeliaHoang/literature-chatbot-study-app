@@ -146,6 +146,22 @@
       }
     },
     {
+      "id": "grading",
+      "roles": [
+        "pi",
+        "team",
+        "teacher"
+      ],
+      "title": {
+        "vi": "Chấm câu trả lời ngắn",
+        "en": "Grading short answers"
+      },
+      "body": {
+        "vi": "Mở **Chấm câu trả lời ngắn**. Chọn **Vòng**, **Lớp** hoặc **Câu hỏi** để lọc; đánh dấu **Chỉ câu chưa chấm** để chỉ thấy câu còn trống điểm.\n\n1. Đọc câu trả lời của học sinh, mở **Hướng dẫn chấm và đáp án mẫu** nếu cần.\n2. Chọn điểm (theo nửa điểm, đến điểm tối đa) rồi bấm **Lưu điểm**.\n3. Muốn sửa, chọn điểm khác và lưu lại; **Xoá điểm** để bỏ điểm.\n\nĐiểm lưu ở đây là điểm cuối cùng và hiện ngay ở trang **Xem kết quả**. Giáo viên chỉ thấy lớp của mình và chỉ thấy mã học sinh. Mọi lần chấm được ghi nhật ký. Nếu nhóm nghiên cứu dùng thêm người chấm độc lập, điểm của họ dùng để tính độ đồng thuận và không thay điểm đã chấm ở đây.",
+        "en": "Open **Grade short answers**. Use **Round**, **Class** or **Question** to filter, and tick **Ungraded only** to see only answers without a score.\n\n1. Read the student's answer, and open **Rubric and model answer** if you need them.\n2. Pick a score (in half points, up to the maximum) and press **Save grade**.\n3. To change it, pick another score and save again; **Clear grade** removes it.\n\nA grade saved here is the final score and shows at once on the **Results** page. Teachers see only their own classes, and student codes only. Every grade is recorded in the audit log. If the team also uses blinded raters, their scores feed the agreement figures and do not replace a grade saved here."
+      }
+    },
+    {
       "id": "rating",
       "roles": [
         "rater",

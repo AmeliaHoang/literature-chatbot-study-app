@@ -12,6 +12,7 @@ Generated from `web/src/guide/user-guide.json` by `scripts/make-user-guide.py`; 
 - [Preparing a round](#study-setup-en)
 - [Results and exports](#analysis-en)
 - [Coding turns](#coding-en)
+- [Grading short answers](#grading-en)
 - [Scoring short answers](#rating-en)
 - [Entering paper tests](#data-entry-en)
 - [For teachers](#teacher-en)
@@ -26,6 +27,7 @@ Generated from `web/src/guide/user-guide.json` by `scripts/make-user-guide.py`; 
 - [Questionnaires and versions](#questionnaires-en)
 - [Results and exports](#analysis-en)
 - [Coding turns](#coding-en)
+- [Grading short answers](#grading-en)
 - [Scoring short answers](#rating-en)
 - [For students](#student-en)
 - [Keeping data private](#privacy-en)
@@ -57,6 +59,7 @@ Generated from `web/src/guide/user-guide.json` by `scripts/make-user-guide.py`; 
 
 - [Signing in for the first time](#start-staff-en)
 - [Who can do what](#roles-en)
+- [Grading short answers](#grading-en)
 - [For teachers](#teacher-en)
 - [For students](#student-en)
 - [Keeping data private](#privacy-en)
@@ -231,6 +234,31 @@ Open **Coding workbench**. Each screen is one student turn, with the two turns b
 ### Mã hoá lượt hỏi
 
 Mở **Mã hoá lượt hỏi**. Mỗi màn hình là một lượt hỏi của học sinh, kèm hai lượt trước, câu hỏi đang làm và câu trả lời của trợ lý. Chọn mã theo định nghĩa ở cột bên, thêm ghi chú nếu cần, rồi lưu. Bạn không thấy mã học sinh, lớp hay điểm, để việc mã hoá không bị ảnh hưởng. Khi hết lượt được giao, trang báo đã xong.
+
+---
+
+<a id="grading-en"></a>
+## Grading short answers
+
+*For: Principal investigator, Research team, Teacher*
+
+Open **Grade short answers**. Use **Round**, **Class** or **Question** to filter, and tick **Ungraded only** to see only answers without a score.
+
+1. Read the student's answer, and open **Rubric and model answer** if you need them.
+2. Pick a score (in half points, up to the maximum) and press **Save grade**.
+3. To change it, pick another score and save again; **Clear grade** removes it.
+
+A grade saved here is the final score and shows at once on the **Results** page. Teachers see only their own classes, and student codes only. Every grade is recorded in the audit log. If the team also uses blinded raters, their scores feed the agreement figures and do not replace a grade saved here.
+
+### Chấm câu trả lời ngắn
+
+Mở **Chấm câu trả lời ngắn**. Chọn **Vòng**, **Lớp** hoặc **Câu hỏi** để lọc; đánh dấu **Chỉ câu chưa chấm** để chỉ thấy câu còn trống điểm.
+
+1. Đọc câu trả lời của học sinh, mở **Hướng dẫn chấm và đáp án mẫu** nếu cần.
+2. Chọn điểm (theo nửa điểm, đến điểm tối đa) rồi bấm **Lưu điểm**.
+3. Muốn sửa, chọn điểm khác và lưu lại; **Xoá điểm** để bỏ điểm.
+
+Điểm lưu ở đây là điểm cuối cùng và hiện ngay ở trang **Xem kết quả**. Giáo viên chỉ thấy lớp của mình và chỉ thấy mã học sinh. Mọi lần chấm được ghi nhật ký. Nếu nhóm nghiên cứu dùng thêm người chấm độc lập, điểm của họ dùng để tính độ đồng thuận và không thay điểm đã chấm ở đây.
 
 ---
 

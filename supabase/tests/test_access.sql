@@ -375,6 +375,70 @@ begin
   end;
 end $$;
 
+-- Grading short answers: PI, team and the class teacher; nobody else ------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', false);
+do $$
+declare a uuid; n integer;
+begin
+  select attempt_id into a from public.sa_grading_list(null, 'DEMO-11A1', 'DEMO-VI-LIT-3', false) limit 1;
+  if a is null then raise exception 'FAIL: PI cannot list the short answer'; end if;
+  if (select count(*) from public.sa_grading_list(null, null, null, true)) < 1 then raise exception 'FAIL: ungraded list empty'; end if;
+  perform public.grade_short_answer(a, 'DEMO-VI-LIT-3', 2);
+  if (select final_score from public.final_answers where attempt_id = a and item_id = 'DEMO-VI-LIT-3') <> 2 then raise exception 'FAIL: grade not saved'; end if;
+  if (select grade_source from public.final_answers where attempt_id = a and item_id = 'DEMO-VI-LIT-3') <> 'direct' then raise exception 'FAIL: grade source'; end if;
+  if (select part1_score from public.v_task_results where attempt_id = a) <> 3 then raise exception 'FAIL: grade not in results (% )', (select part1_score from public.v_task_results where attempt_id = a); end if;
+  if exists (select 1 from public.sa_grading_list(null, 'DEMO-11A1', 'DEMO-VI-LIT-3', true) where attempt_id = a) then raise exception 'FAIL: graded answer still listed as ungraded'; end if;
+  begin
+    perform public.grade_short_answer(a, 'DEMO-VI-LIT-3', 3);
+    raise exception 'FAIL: score above the maximum accepted';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  begin
+    perform public.grade_short_answer(a, 'DEMO-VI-LIT-1', 1);
+    raise exception 'FAIL: multiple-choice item graded by hand';
+  exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  select count(*) into n from public.audit_log where action = 'grade';
+  if n < 1 then raise exception 'FAIL: grade not audited'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002', false);
+do $$
+declare a uuid;
+begin
+  select attempt_id into a from public.sa_grading_list(null, 'DEMO-11A1', 'DEMO-VI-LIT-3', false) limit 1;
+  if a is null then raise exception 'FAIL: team cannot list short answers'; end if;
+  perform public.grade_short_answer(a, 'DEMO-VI-LIT-3', 1.5);
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003', false);
+do $$
+declare a uuid; g text;
+begin
+  select attempt_id, graded_by_label into a, g from public.sa_grading_list(null, null, 'DEMO-VI-LIT-3', false) limit 1;
+  if a is null then raise exception 'FAIL: class teacher cannot list short answers'; end if;
+  if g <> 'team@example.org' then raise exception 'FAIL: grader label %', g; end if;
+  perform public.grade_short_answer(a, 'DEMO-VI-LIT-3', 2);
+  -- the teacher still sees no individual results table
+  if (select count(*) from public.v_task_results) <> 0 then raise exception 'FAIL: teacher saw results'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000007', false);
+do $$
+declare a uuid;
+begin
+  if (select count(*) from public.sa_grading_list(null, null, null, false)) <> 0 then raise exception 'FAIL: other teacher listed answers'; end if;
+  select fa.attempt_id into a from public.final_answers fa limit 1;
+  if a is not null then raise exception 'FAIL: other teacher read final answers'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000004', false);
+do $$
+begin
+  if (select count(*) from public.sa_grading_list(null, null, null, false)) <> 0 then raise exception 'FAIL: coder listed answers'; end if;
+  begin
+    perform public.grade_short_answer(gen_random_uuid(), 'DEMO-VI-LIT-3', 1);
+    raise exception 'FAIL: coder graded';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
 
@@ -410,3 +474,27 @@ begin
   select self_code_hash into h from public.participants where student_code = 'D0003-DEM';
   if h is null or length(h) <> 64 then raise exception 'FAIL: backup code not hashed'; end if;
 end $$;
+
+-- A later blinded rating does not overwrite a direct grade; clearing a grade works ----
+do $$
+declare a uuid;
+begin
+  select fa.attempt_id into a from public.final_answers fa where fa.item_id = 'DEMO-VI-LIT-3' limit 1;
+  insert into public.sa_ratings (student_code, item_id, source, response_text, rater_id, score, rated_at)
+  values ('D0001-DEM', 'DEMO-VI-LIT-3', 'task', 'x', '00000000-0000-0000-0000-000000000008', 0, now());
+  if (select final_score from public.final_answers where attempt_id = a and item_id = 'DEMO-VI-LIT-3') <> 2 then
+    raise exception 'FAIL: rating overwrote the direct grade';
+  end if;
+end $$;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', false);
+select set_config('request.jwt.claims', '{"aal":"aal2"}', false);
+do $$
+declare a uuid;
+begin
+  select attempt_id into a from public.sa_grading_list(null, null, 'DEMO-VI-LIT-3', false) limit 1;
+  perform public.grade_short_answer(a, 'DEMO-VI-LIT-3', null);
+  if (select final_score from public.final_answers where attempt_id = a and item_id = 'DEMO-VI-LIT-3') is not null then raise exception 'FAIL: grade not cleared'; end if;
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub', '', false);

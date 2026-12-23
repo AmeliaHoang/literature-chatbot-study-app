@@ -10,7 +10,7 @@ import { Content } from "./pages/content";
 import { TutorSettings } from "./pages/tutor";
 import { Sessions, Proctor } from "./pages/sessions";
 import { Results, ChatLogViewer } from "./pages/results";
-import { PaperEntry, Rating, Coding } from "./pages/scoring";
+import { PaperEntry, Rating, Coding, GradeShortAnswers } from "./pages/scoring";
 import { Exports, Indicators, Interviews, Matching, Reports } from "./pages/analysis";
 import { Admin, Guides } from "./pages/admin";
 
@@ -88,6 +88,7 @@ export function StaffApp() {
           <Route path="results" element={<Results />} />
           <Route path="chat/:attemptId" element={<ChatLogViewer />} />
           <Route path="paper" element={<PaperEntry />} />
+          <Route path="grading" element={<GradeShortAnswers />} />
           <Route path="rating" element={<Rating />} />
           <Route path="coding" element={<Coding />} />
           <Route path="indicators" element={<Indicators />} />
@@ -144,6 +145,7 @@ function Nav({ role }: { role: Me["role"] }) {
     ["proctor", L("Giám sát lớp", "Proctor screen"), role === "teacher" || pi],
     ["results", L("Xem kết quả", "Results"), research],
     ["paper", L("Nhập bài kiểm tra giấy", "Paper test entry"), research || role === "data_entry"],
+    ["grading", L("Chấm câu trả lời ngắn", "Grade short answers"), research || role === "teacher"],
     ["rating", L("Chấm câu tự luận", "Short-answer rating"), research || role === "rater"],
     ["coding", L("Mã hoá lượt hỏi", "Coding workbench"), research || role === "coder"],
     ["indicators", L("Chỉ số", "Indicators"), research],
